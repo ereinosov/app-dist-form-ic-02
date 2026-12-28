@@ -1,0 +1,82 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[spanish,es-tabla]{babel}
+\usepackage[margin=2cm]{geometry}
+\usepackage{csquotes}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{booktabs}
+\usepackage[colorlinks=true,linkcolor=black,urlcolor=blue,citecolor=black]{hyperref}
+\usepackage[backend=biber,style=ieee]{biblatex}
+\NewBibliographyString{artno}
+\DefineBibliographyStrings{spanish}{artno={art.}}
+\addbibresource{referencias.bib}
+\AtBeginBibliography{\small\raggedright}
+
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\begin{document}
+
+\begin{center}
+  {\small Universidad Técnica Estatal de Quevedo $\cdot$ Facultad de Ciencias de la Computación\\
+  Ingeniería de Software $\cdot$ Aplicaciones Distribuidas (ISR-701) $\cdot$ Séptimo nivel, paralelo A\par}
+  \vspace{6pt}
+  {\Large\bfseries TA-IC-02: NewSQL frente a NoSQL\par}
+  \vspace{2pt}
+  {\large CockroachDB y Apache Cassandra para el SSDC\par}
+  \vspace{6pt}
+  {\small Eduardo David Reinoso Vélez $\cdot$ \href{mailto:ereinosov@uteq.edu.ec}{ereinosov@uteq.edu.ec}\\
+  Docente: Gleiston Cicerón Guerrero Ulloa, PhD $\cdot$ 2 de enero de 2027\par}
+\end{center}
+
+\section{Ficha comparativa}
+
+\begin{table}[h]
+\centering
+\small
+\caption{CockroachDB y Cassandra según los siete criterios de la guía}
+\label{tab:ficha}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.4cm}YY@{}}
+\toprule
+\textbf{Criterio} & \textbf{CockroachDB (NewSQL)} & \textbf{Cassandra (NoSQL)} \\
+\midrule
+Modelo de datos &
+Relacional, con SQL compatible con la sintaxis de PostgreSQL~\cite{pina2023newsql}. &
+Tablas divididas en particiones por clave y consultadas con CQL. No tiene joins distribuidos ni claves foráneas~\cite{cassandra_overview}. \\
+\addlinespace
+Fragmentación &
+Por rango de clave~\cite{pina2023newsql}. Cada rango llega a 512\,MiB por defecto~\cite{crdb_zones}. &
+Por hash de la clave de partición, sobre un anillo de tokens~\cite{cassandra_dynamo}. Usa Murmur3 por defecto~\cite{cassandra_yaml}. \\
+\addlinespace
+Replicación &
+3 réplicas por defecto~\cite{crdb_zones}. Cada rango forma un grupo Raft y confirma con mayoría~\cite{crdb_replication}. &
+Sin líder: cada réplica acepta escrituras~\cite{cassandra_dynamo}. El factor por defecto es 1 y para producción se sugiere 3~\cite{cassandra_yaml}. \\
+\addlinespace
+Consistencia &
+\texttt{SERIALIZABLE} por defecto y \texttt{READ COMMITTED} como alternativa~\cite{crdb_transactions}. &
+Se elige por operación: \texttt{ONE}, \texttt{QUORUM}, \texttt{ALL} y otros. Si $W + R > RF$, la lectura alcanza la última escritura confirmada~\cite{cassandra_dynamo}. \\
+\addlinespace
+Partición de red (CAP y PACELC) &
+CP~\cite{crdb_replication}: el lado sin mayoría deja de confirmar escrituras. PC/EC, por analogía con los sistemas ACID que clasifica Abadi~\cite{abadi2012pacelc}. &
+AP~\cite{cassandra_guarantees}: sigue respondiendo y reconcilia después. PA/EL con la configuración por defecto~\cite{abadi2012pacelc}. \\
+\addlinespace
+Transacciones &
+ACID, entre tablas y rangos distintos~\cite{crdb_transactions}. &
+Sin transacciones entre particiones~\cite{cassandra_overview}. Ofrece comparar y escribir con Paxos~\cite{cassandra_guarantees}, dentro de una sola partición~\cite{cassandra_dynamo}. \\
+\addlinespace
+Caso de uso típico &
+Cargas transaccionales (OLTP) que necesitan consistencia fuerte y alta disponibilidad~\cite{taft2020cockroachdb}. &
+Grandes volúmenes de datos y consultas, con baja latencia y réplicas en varias regiones~\cite{cassandra_overview}. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Elección para el SSDC}
+
+\printbibliography
+
+\end{document}
