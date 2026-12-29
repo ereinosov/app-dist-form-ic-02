@@ -46,36 +46,70 @@
 \midrule
 Modelo de datos &
 Relacional, con SQL compatible con la sintaxis de PostgreSQL~\cite{pina2023newsql}. &
-Tablas divididas en particiones por clave y consultadas con CQL. No tiene joins distribuidos ni claves foráneas~\cite{cassandra_overview}. \\
+Tablas divididas en particiones por clave y consultadas con CQL. No tiene joins distribuidos ni claves foráneas~\cite[Overview]{cassandra}. \\
 \addlinespace
 Fragmentación &
-Por rango de clave~\cite{pina2023newsql}. Cada rango llega a 512\,MiB por defecto~\cite{crdb_zones}. &
-Por hash de la clave de partición, sobre un anillo de tokens~\cite{cassandra_dynamo}. Usa Murmur3 por defecto~\cite{cassandra_yaml}. \\
+Por rango de clave~\cite{pina2023newsql}. Cada rango llega a 512\,MiB por defecto~\cite[Replication Controls]{crdb}. &
+Por hash de la clave de partición, sobre un anillo de tokens~\cite[Dynamo]{cassandra}. Usa Murmur3 por defecto~\cite[cassandra.yaml]{cassandra}. \\
 \addlinespace
 Replicación &
-3 réplicas por defecto~\cite{crdb_zones}. Cada rango forma un grupo Raft y confirma con mayoría~\cite{crdb_replication}. &
-Sin líder: cada réplica acepta escrituras~\cite{cassandra_dynamo}. El factor por defecto es 1 y para producción se sugiere 3~\cite{cassandra_yaml}. \\
+3 réplicas por defecto~\cite[Replication Controls]{crdb}. Cada rango forma un grupo Raft y confirma con mayoría~\cite[Replication Layer]{crdb}. &
+Sin líder: cada réplica acepta escrituras~\cite[Dynamo]{cassandra}. El factor por defecto es 1 y para producción se sugiere 3~\cite[cassandra.yaml]{cassandra}. \\
 \addlinespace
 Consistencia &
-\texttt{SERIALIZABLE} por defecto y \texttt{READ COMMITTED} como alternativa~\cite{crdb_transactions}. &
-Se elige por operación: \texttt{ONE}, \texttt{QUORUM}, \texttt{ALL} y otros. Si $W + R > RF$, la lectura alcanza la última escritura confirmada~\cite{cassandra_dynamo}. \\
+\texttt{SERIALIZABLE} por defecto y \texttt{READ COMMITTED} como alternativa~\cite[Transaction Layer]{crdb}. &
+Se elige por operación: \texttt{ONE}, \texttt{QUORUM}, \texttt{ALL} y otros. Es fuerte cuando las réplicas leídas y escritas suman más que el factor de replicación ($R + W > RF$)~\cite{ahmed2023consistency}. \\
 \addlinespace
 Partición de red (CAP y PACELC) &
-CP~\cite{crdb_replication}: el lado sin mayoría deja de confirmar escrituras. PC/EC, por analogía con los sistemas ACID que clasifica Abadi~\cite{abadi2012pacelc}. &
-AP~\cite{cassandra_guarantees}: sigue respondiendo y reconcilia después. PA/EL con la configuración por defecto~\cite{abadi2012pacelc}. \\
+CP~\cite[Replication Layer]{crdb}: el lado sin mayoría deja de confirmar escrituras. PC/EC, por analogía con las bases ACID que clasifican Ahmed et al.~\cite{ahmed2023consistency}. &
+AP y PA/EL~\cite{ahmed2023consistency}: sigue respondiendo y reconcilia después. \\
 \addlinespace
 Transacciones &
-ACID, entre tablas y rangos distintos~\cite{crdb_transactions}. &
-Sin transacciones entre particiones~\cite{cassandra_overview}. Ofrece comparar y escribir con Paxos~\cite{cassandra_guarantees}, dentro de una sola partición~\cite{cassandra_dynamo}. \\
+ACID, entre tablas y rangos distintos~\cite[Transaction Layer]{crdb}. &
+Sin transacciones entre particiones. Solo ofrece comparar y escribir dentro de una~\cite[Dynamo]{cassandra}, con Paxos~\cite[Guarantees]{cassandra}. \\
 \addlinespace
 Caso de uso típico &
-Cargas transaccionales (OLTP) que necesitan consistencia fuerte y alta disponibilidad~\cite{taft2020cockroachdb}. &
-Grandes volúmenes de datos y consultas, con baja latencia y réplicas en varias regiones~\cite{cassandra_overview}. \\
+Cargas transaccionales (OLTP) que necesitan consistencia fuerte y alta disponibilidad~\cite{pina2023newsql}. &
+Grandes volúmenes de datos y consultas, con baja latencia y réplicas en varias regiones~\cite[Overview]{cassandra}. \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
 \section{Elección para el SSDC}
+
+Para el SSDC, el sistema de selección docente que mi equipo desarrolla como PFC, usaría CockroachDB. Mantiene los datos correctos aunque se caiga un nodo, conserva las transacciones que ya tenemos y se puede migrar un servicio a la vez. Pasar a Cassandra saldría más caro, porque habría que rediseñar las tablas y buena parte del código que las usa.
+
+\subsection{Qué se consulta y qué se escribe}
+
+En nuestro diseño cada servicio con datos propios tiene su base PostgreSQL. Son cinco. Por ahora funcionan \texttt{identidad} y \texttt{convocatorias}, y faltan \texttt{postulaciones}, \texttt{evaluacion} y \texttt{auditoria}\footnote{Repositorio del PFC: \url{https://github.com/Johnst2000/pfc-ssdc-distribuido}}. Como todavía no medimos el uso, esto es una estimación mía basada en los requisitos.
+
+Lo que más se va a leer es la lista de convocatorias y el estado de cada postulación. Lo que más se va a escribir son las postulaciones, los puntajes y los eventos de auditoría, uno por cada cambio de puntaje o de estado. Espero más movimiento cuando una convocatoria está por cerrar.
+
+La carga no es el problema. Nuestro RNF-01 habla de 50 sesiones a la vez y de responder en 300\,ms el 95\,\% de las consultas de estado, y para eso no hace falta repartir los datos entre muchos nodos. Me preocupa más que un dato esté mal.
+
+\subsection{Un puntaje viejo cambia el resultado}
+
+El peor caso que veo es decidir con un puntaje desactualizado. El sistema suma los criterios (\mbox{RF-06}) y ordena a los postulantes por el total (\mbox{RF-08}). Si una réplica responde con un valor anterior, el orden sale mal y se puede elegir a otra persona.
+
+Por eso, si se corta la red entre los nodos, prefiero que el sistema rechace el puntaje y pida intentarlo otra vez. CockroachDB trabaja así: sin la mayoría de las réplicas no confirma la escritura~\cite[Replication Layer]{crdb}.
+
+Con Cassandra también se puede evitar la lectura vieja si cada operación espera a más réplicas~\cite{ahmed2023consistency}, pero se pierde velocidad. Ferreira et al. midieron unas 1300 escrituras por segundo esperando a una réplica y unas 25 esperando a las tres, con los nodos en regiones distintas y 2 usuarios~\cite{ferreira2024consistency}. No probaron el nivel intermedio, \texttt{QUORUM}, y mandaron todo a un solo nodo. El SSDC no daría esos mismos números, pero la prueba muestra que la consistencia en Cassandra tiene un precio.
+
+\subsection{Cómo haría el cambio}
+
+Comenzaría por \texttt{convocatorias}, que ya funciona y tiene una sola tabla. Cuando alguien publica, el servicio bloquea la fila para que el aviso no salga dos veces. CockroachDB acepta ese bloqueo (\texttt{SELECT FOR UPDATE}) y se conecta con el protocolo de PostgreSQL~\cite[PostgreSQL Compatibility]{crdb}, así que el modelo relacional y casi todo el acceso a datos se quedan como están.
+
+Con Cassandra cambian el driver, los repositorios JPA, las migraciones y las tablas. \texttt{identidad} perdería la clave foránea entre usuarios y tokens, y para el listado por puntaje habría que crear una tabla aparte. Donde sí la veo bien es en \texttt{auditoria}, que solo agrega registros, aunque no pondría un segundo motor solo para eso.
+
+\subsection{Lo que cuesta}
+
+CockroachDB necesita al menos tres nodos para seguir funcionando si cae uno. Pondría un solo clúster con las cinco bases adentro, y ahí los servicios pasarían a depender del mismo clúster, cosa que hoy no pasa.
+
+También hay que arreglar algo antes. En su nivel por defecto, CockroachDB puede pedir que la aplicación repita una transacción~\cite[Transaction Layer]{crdb}. Hoy \texttt{convocatorias} manda el evento a RabbitMQ y después confirma en la base. Si la transacción se repite, el evento se manda de nuevo y el aviso puede salir dos veces. El orden tiene que ser el contrario: guardar el evento en la base junto con el cambio, confirmar y recién ahí enviarlo.
+
+Queda la licencia. La gratuita sirve para un trabajo académico, pero no cubre a entidades de gobierno~\cite[Licensing FAQs]{crdb}. La UTEQ es pública y tendría que revisar ese punto antes de usarlo en producción.
+
+Todavía no probé el SSDC con CockroachDB; lo que digo sale de revisar nuestro código y la documentación. Una sola instancia de PostgreSQL ya mantiene los datos consistentes y hoy nos alcanza. El cambio vale la pena cuando el sistema tenga que seguir trabajando, con los datos correctos, aunque se caiga un nodo.
 
 \printbibliography
 
