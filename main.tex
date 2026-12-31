@@ -70,7 +70,7 @@ Sin transacciones entre particiones. Solo ofrece comparar y escribir dentro de u
 \addlinespace
 Caso de uso típico &
 Cargas transaccionales (OLTP) que necesitan consistencia fuerte y alta disponibilidad~\cite{pina2023newsql}. &
-Grandes volúmenes de datos y consultas, con baja latencia y réplicas en varias regiones~\cite[Overview]{cassandra}. \\
+Grandes volúmenes de datos y consultas, con baja latencia y réplicas en varios centros de datos~\cite[Overview]{cassandra}. \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -103,13 +103,17 @@ Con Cassandra cambian el driver, los repositorios JPA, las migraciones y las tab
 
 \subsection{Lo que cuesta}
 
-CockroachDB necesita al menos tres nodos para seguir funcionando si cae uno. Pondría un solo clúster con las cinco bases adentro, y ahí los servicios pasarían a depender del mismo clúster, cosa que hoy no pasa.
+CockroachDB necesita al menos tres nodos para seguir funcionando si cae uno~\cite[Replication Layer]{crdb}. Pondría un solo clúster con las cinco bases adentro, y ahí los servicios pasarían a depender del mismo clúster, cosa que hoy no pasa.
 
 También hay que arreglar algo antes. En su nivel por defecto, CockroachDB puede pedir que la aplicación repita una transacción~\cite[Transaction Layer]{crdb}. Hoy \texttt{convocatorias} manda el evento a RabbitMQ y después confirma en la base. Si la transacción se repite, el evento se manda de nuevo y el aviso puede salir dos veces. El orden tiene que ser el contrario: guardar el evento en la base junto con el cambio, confirmar y recién ahí enviarlo.
 
 Queda la licencia. La gratuita sirve para un trabajo académico, pero no cubre a entidades de gobierno~\cite[Licensing FAQs]{crdb}. La UTEQ es pública y tendría que revisar ese punto antes de usarlo en producción.
 
 Todavía no probé el SSDC con CockroachDB; lo que digo sale de revisar nuestro código y la documentación. Una sola instancia de PostgreSQL ya mantiene los datos consistentes y hoy nos alcanza. El cambio vale la pena cuando el sistema tenga que seguir trabajando, con los datos correctos, aunque se caiga un nodo.
+
+\section*{Declaración de uso de inteligencia artificial}
+
+Usé Claude Opus 5.6 (Anthropic) como apoyo para corregir la redacción, ajustar el formato en \LaTeX{} y buscar referencias bibliográficas, que luego revisé y validé por mi cuenta.
 
 \printbibliography
 
